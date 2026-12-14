@@ -28,7 +28,20 @@ if command -v codex >/dev/null 2>&1; then
   seed /opt/seed/codex/AGENTS.md        "$HOME/.codex/AGENTS.md"
 fi
 if command -v opencode >/dev/null 2>&1; then
-  seed /opt/seed/opencode/opencode.json "$HOME/.config/opencode/opencode.json"
+  oc="$HOME/.config/opencode/opencode.json"
+  # Ein noch unveraenderter Stand der V1-Vorlage (Feld "permission") wird durch
+  # die V2-Vorlage ersetzt. Eigene Aenderungen bleiben unangetastet.
+  if [ -f "$oc" ] && jq -e 'has("permission") and (.permission | keys == ["external_directory"])' "$oc" >/dev/null 2>&1; then
+    cp "$oc" "$oc.v1.bak"
+    cp /opt/seed/opencode/opencode.json "$oc"
+    log "V1-Vorlage durch die V2-Vorlage ersetzt (Sicherung: $oc.v1.bak)"
+  else
+    seed /opt/seed/opencode/opencode.json "$oc"
+  fi
+  # V2 traegt seinen Hintergrunddienst in ~/.local/state/opencode/service.json
+  # ein. Die Eintragung eines frueheren Containerlaeufts zeigt auf einen Port,
+  # den es nicht mehr gibt.
+  rm -f "$HOME/.local/state/opencode/service.json"
 fi
 
 # ---------------------------------------------------------------- Git
@@ -52,8 +65,9 @@ fi
 # Der Schritt laedt nur die AIE-Konfiguration (Provider, Modelle); die
 # eigentlichen API-Keys traegt der Nutzer spaeter im TUI per /connect ein.
 aie_logged_in() {
-  local f="$HOME/.local/share/opencode/auth.json"
-  [ -f "$f" ] && grep -qF "${AIE_AUTH_URL%/}" "$f"
+  # opencode V2 fuehrt die Anmeldungen intern; "auth list" nennt den AIE-Endpunkt
+  # als Domain (z. B. "plugins.dev.aie.ai.t-systems.net  API key  stored").
+  timeout 30 opencode auth list 2>/dev/null | grep -qiF "${AIE_AUTH_URL#*://}"
 }
 if [ "${AIE_AUTO_LOGIN:-1}" = "1" ] && command -v opencode >/dev/null 2>&1 && ! aie_logged_in; then
   log "Richte AIE-Konfiguration fuer opencode ein ($AIE_AUTH_URL) ..."

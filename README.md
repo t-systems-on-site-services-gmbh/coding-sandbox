@@ -5,8 +5,9 @@ laufen zwei Coding-Agenten – beide oder nur einer davon, siehe
 [Nur ein Werkzeug](#nur-ein-werkzeug):
 
 * **Codex** (OpenAI), angemeldet mit dem eigenen ChatGPT-Abo
-* **opencode** in der AIE-Variante (`@aie/opencode`), vorkonfiguriert für
-  AI Foundation Services / LLM Hub; API-Keys trägt man selbst im TUI ein
+* **opencode** in der Telekom-Variante (`@telekom/opencode-cli`), eingerichtet
+  für AI Foundation Services / LLM Hub und für Telecontext (GitLab und Doku
+  zur Entwicklungsinfrastruktur); API-Keys trägt man selbst im TUI ein
 
 Der Quellcode bleibt auf dem eigenen Rechner. Der Container sieht nur den
 Projektordner, nicht das restliche Home-Verzeichnis, keine SSH-Keys und keine
@@ -26,12 +27,13 @@ Natives Linux funktioniert genauso wie WSL2.
 5. [opencode einrichten](#opencode-einrichten)
 6. [Täglicher Gebrauch](#täglicher-gebrauch)
 7. [Autonom arbeiten lassen](#autonom-arbeiten-lassen)
-8. [Firmenproxy und Zertifikate](#firmenproxy-und-zertifikate)
-9. [Projekte und Dateien](#projekte-und-dateien)
-10. [Aktualisieren](#aktualisieren)
-11. [Was isoliert ist und was nicht](#was-isoliert-ist-und-was-nicht)
-12. [Fehlersuche](#fehlersuche)
-13. [Aufbau des Repos](#aufbau-des-repos)
+8. [CoCuRo-Agenten](#cocuro-agenten)
+9. [Firmenproxy und Zertifikate](#firmenproxy-und-zertifikate)
+10. [Projekte und Dateien](#projekte-und-dateien)
+11. [Aktualisieren](#aktualisieren)
+12. [Was isoliert ist und was nicht](#was-isoliert-ist-und-was-nicht)
+13. [Fehlersuche](#fehlersuche)
+14. [Aufbau des Repos](#aufbau-des-repos)
 
 ---
 
@@ -92,7 +94,9 @@ Beim ersten Start passiert automatisch:
 * opencode holt die AIE-Konfiguration – das entspricht
   `opencode auth login https://plugins.dev.aie.ai.t-systems.net`.
   Die AIE-Registry (`npm config set @aie:registry …`) ist bereits im Image
-  hinterlegt.
+  hinterlegt. Ein noch unverändertes `opencode.json` aus einem Start mit
+  opencode V1 wird durch die V2-Vorlage ersetzt; die alte Datei bleibt als
+  `opencode.json.v1.bak` daneben.
 * Git-Name und -E-Mail werden vom Host übernommen (oder aus der `.env`).
 
 Danach fehlen nur noch die persönlichen Anmeldungen, siehe die nächsten
@@ -171,7 +175,7 @@ im Container kopiert und gehört danach dem Nutzer. Die wichtigsten Punkte:
   läuft in unprivilegierten Containern nicht zuverlässig; die Isolation
   übernimmt hier der Container.
 * `approval_policy = "on-request"` – das Modell entscheidet selbst, wann es
-  um Erlaubnis bittet, und wartet dann auf dich. Codex 0.163 kennt nur noch
+  um Erlaubnis bittet, und wartet dann auf dich. Codex 0.177 kennt nur noch
   diesen Wert und `never` (nie fragen); `never` steckt im Profil `auto` für
   unbeaufsichtigte Läufe, siehe [Autonom arbeiten lassen](#autonom-arbeiten-lassen).
 * `forced_login_method = "chatgpt"` – Anmeldung über das Abo, nicht per API-Key.
@@ -200,17 +204,33 @@ Im TUI:
 3. API-Key einfügen
 4. Modell mit `/models` wählen
 
-Die Keys liegen danach im Volume `opencode-data` und überstehen Neustarts und
-Rebuilds. Weitere Provider (auch eigene, etwa ein OpenAI-kompatibler Endpunkt)
-lassen sich jederzeit auf demselben Weg ergänzen.
+Die Keys und Anmeldungen (GitHub Copilot, Telecontext) liegen danach im Volume
+`opencode-data` und überstehen Neustarts und Rebuilds. Weitere Provider (auch
+eigene, etwa ein OpenAI-kompatibler Endpunkt) lassen sich jederzeit auf
+demselben Weg ergänzen.
+
+**Telecontext (GitLab, Doku zur Entwicklungsinfrastruktur)** ist als einziger
+MCP-Server eingerichtet:
+
+```
+https://telecontext.telekom.net/mcp?toolCategories=gitlab,knowledge
+```
+
+Der Name `telecontext` ist absichtlich derselbe wie in der AIE-Grundkonfiguration,
+die nur die Werkzeugsuche bringt. Der Eintrag in `config/opencode/opencode.json`
+ersetzt ihn, damit es nicht zwei Verbindungen zum selben Dienst gibt. Nach der
+ersten Einrichtung einmalig anmelden: im TUI `/mcps`, `telecontext` wählen und
+den Link im Browser öffnen. Prüfen: `opencode mcp list` zeigt
+`telecontext connected`. Weitere Kategorien (etwa `jira`, `confluence`) hängt
+man bei Bedarf an die URL; sie belegen dann in jeder Anfrage Kontext.
 
 Berechtigungen: opencode führt Werkzeuge standardmäßig ohne Rückfrage aus.
-Gefragt wird nur bei Zugriffen außerhalb des Projektordners
-(`external_directory`) und wenn sich das Modell offenbar im Kreis dreht
-(`doom_loop`). Die Vorlage `config/opencode/opencode.json` erlaubt
-`external_directory`, weil Werkzeuge im Container oft `/tmp` brauchen. Sie wird
-beim ersten Start nach `~/.config/opencode/opencode.json` kopiert und mit der
-AIE-Konfiguration zusammengeführt.
+Gefragt wird beim Lesen von `.env`-Dateien und bei allem, was ein Projekt oder
+eine Rolle in `permissions` ausdrücklich auf `ask` setzt. Die Vorlage
+`config/opencode/opencode.json` erlaubt Zugriffe außerhalb des Projektordners
+(`external_directory`), weil Werkzeuge im Container oft `/tmp` brauchen, und
+setzt die Verdichtungsschwelle (`compaction.buffer`) auf 450.000 Tokens. Sie
+wird beim ersten Start nach `~/.config/opencode/opencode.json` kopiert.
 
 Hat das automatische Holen der AIE-Konfiguration beim Start nicht geklappt
 (zum Beispiel weil der Proxy noch fehlte):
@@ -219,7 +239,7 @@ Hat das automatische Holen der AIE-Konfiguration beim Start nicht geklappt
 ./sandbox.sh login opencode
 ```
 
-Prüfen: `opencode auth list` und `opencode models`.
+Prüfen: `opencode auth list`, `opencode models` und `opencode mcp list`.
 
 ---
 
@@ -297,9 +317,8 @@ zurück und macht selbst weiter. Das Profil lässt sich auch interaktiv nutzen:
 `codex -p auto`.
 
 **opencode** läuft mit `opencode run --auto`. Das genehmigt alles, was sonst
-eine Rückfrage auslösen würde – auch die Schleifenerkennung (`doom_loop`).
-Ausdrückliche Verbote bleiben bestehen: Die AIE-Konfiguration sperrt Web- und
-Codesuche, opencode selbst das Lesen von `.env`-Dateien.
+eine Rückfrage auslösen würde. Ausdrückliche Verbote (`deny`) bleiben
+bestehen, auch die der CoCuRo-Rollen.
 
 ### Damit ein langer Lauf gelingt
 
@@ -318,6 +337,26 @@ Codesuche, opencode selbst das Lesen von `.env`-Dateien.
   Auf dem Mac hilft `caffeinate -i` in einem zweiten Terminal.
 
 ---
+
+## CoCuRo-Agenten
+
+Unter `config/opencode/agents/` liegen fünf Rollen für opencode. Sie gelten
+schreibgeschützt unter `/etc/opencode/agents` in jedem Sandbox-Projekt:
+
+| Rolle | Aufgabe |
+|---|---|
+| `cocuro_supervisor` | Koordiniert Entwicklung, Recherche, Projektarbeit und Review im Hauptchat |
+| `cocuro_entwickler` | Setzt abgegrenzte Aufgaben um und testet; committet und pusht nur auf Auftrag |
+| `cocuro_rechercheur` | Recherchiert lesend in Projekt, GitLab und Doku |
+| `cocuro_projektarbeit` | Bereitet Anforderungen vor und pflegt beauftragt Wiki und Issues |
+| `cocuro_reviewer` | Prüft unabhängig, ohne etwas zu ändern |
+
+Jede Rolle bekommt nur die Werkzeuge, die sie braucht. Alles andere ist in
+ihrer Datei verboten und wird dem Modell nicht einmal angeboten. In einer
+neuen Sitzung `cocuro_supervisor` wählen und im Auftrag Ziel, Schreibbereich,
+Abnahme und Testbefehle nennen. Für kleine Änderungen weiter den normalen
+`build`-Agenten verwenden. Freigaben und den Pilotfall beschreibt
+[`config/opencode/cocuro/README.md`](config/opencode/cocuro/README.md).
 
 ## Firmenproxy und Zertifikate
 
@@ -414,13 +453,14 @@ services:
 
 ```bash
 git pull                   # neue Version dieses Repos
-./sandbox.sh update        # neuestes Basis-Image, Codex und @aie/opencode
+./sandbox.sh update        # neuestes Basis-Image, Codex und @telekom/opencode-cli
 ```
 
 Feste Versionen lassen sich in der `.env` vorgeben, etwa
-`CODEX_VERSION=0.163.0` und `AIE_OPENCODE_VERSION=1.18.30-aie`, danach
+`CODEX_VERSION=0.177.4` und `OPENCODE_VERSION=2.4.4-aie`, danach
 `./sandbox.sh rebuild`. Die Selbstaktualisierung von opencode ist im Container
-abgeschaltet, damit alle denselben Stand haben.
+abgeschaltet, damit alle denselben Stand haben. Frühere Sandbox-Versionen
+nutzten `@aie/opencode` (V1) und die Variable `AIE_OPENCODE_VERSION`.
 
 ---
 
@@ -469,6 +509,7 @@ Immer zuerst: `./sandbox.sh doctor`.
 | `/work nicht beschreibbar` | Image mit anderer UID gebaut: `./sandbox.sh rebuild` |
 | Codex-Login: Browser zeigt „Seite nicht erreichbar“ | Port 1455 auf dem Host belegt oder durch Sicherheitssoftware blockiert: `./sandbox.sh login codex --device` |
 | opencode zeigt keine AIE-Modelle | `./sandbox.sh login opencode`, danach `opencode models` |
+| `telecontext needs authentication` | Im TUI `/mcps`, `telecontext` wählen und im Browser anmelden; danach `opencode mcp list` |
 | `exec format error` beim Start | Zeilenenden: Dateien wurden mit CRLF ausgecheckt. Repo in WSL (nicht unter Windows) klonen |
 | Alles sehr langsam unter WSL2 | Repo bzw. `WORKSPACE_DIR` liegt unter `/mnt/c/…` – nach `~/…` verschieben |
 
@@ -488,13 +529,15 @@ coding-sandbox/
 ├── compose.yaml             Dienst, Mounts, Volumes, Grenzen
 ├── .env.example             Vorlage für die persönliche .env
 ├── docker/
-│   ├── Dockerfile           Debian 13 + Node 24 + Codex und/oder @aie/opencode
+│   ├── Dockerfile           Debian 13 + Node 24 + Codex und/oder @telekom/opencode-cli
 │   ├── entrypoint.sh        Startlogik: Vorlagen, Git, AIE-Konfiguration
 │   └── bashrc.sh            Prompt und Begrüßung
 ├── config/
 │   ├── codex/config.toml      Vorlage für Codex (interaktiv)
 │   ├── codex/auto.config.toml Codex-Profil für unbeaufsichtigte Läufe
-│   └── opencode/opencode.json Vorlage für opencode (Berechtigungen)
+│   ├── opencode/opencode.json Vorlage für opencode (Berechtigungen, MCP)
+│   ├── opencode/agents/       CoCuRo-Rollen, nur lesend unter /etc/opencode/agents
+│   └── opencode/cocuro/      CoCuRo: Anleitung und Pilotfall
 ├── certs/                   Firmenzertifikate (nicht im Git)
 └── workspace/               Standard-Projektordner (nicht im Git)
 ```

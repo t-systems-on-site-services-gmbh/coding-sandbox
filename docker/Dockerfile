@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Coding-Sandbox: Codex (ChatGPT-Abo) und/oder AIE-opencode in einem Container.
+# Coding-Sandbox: Codex (ChatGPT-Abo) und/oder opencode (Telekom/AIE) in einem Container.
 # Build-Kontext ist das Repo-Wurzelverzeichnis (siehe compose.yaml).
 
 ARG NODE_MAJOR=24
@@ -17,7 +17,8 @@ ARG INSTALL_CODEX=true
 ARG INSTALL_OPENCODE=true
 ARG EXTRA_APT_PACKAGES=""
 ARG CODEX_VERSION=latest
-ARG AIE_OPENCODE_VERSION=latest
+ARG OPENCODE_PACKAGE=@telekom/opencode-cli
+ARG OPENCODE_VERSION=latest
 ARG AIE_NPM_REGISTRY=https://plugins.dev.aie.ai.t-systems.net/v1/npm
 # Wird von "./sandbox.sh update" gesetzt, damit npm frisch installiert
 ARG CACHE_BUST=0
@@ -88,7 +89,7 @@ RUN set -eux; \
     chown -R dev:"${GROUP_NAME}" /work /home/dev
 
 # ------------------------------------------------------------------ Agenten
-# Codex (OpenAI) und/oder die AIE-Variante von opencode, global unter
+# Codex (OpenAI) und/oder die Telekom-Variante von opencode, global unter
 # /usr/local. Welche, steuern INSTALL_CODEX und INSTALL_OPENCODE.
 RUN set -eux; \
     echo "cache-bust ${CACHE_BUST}"; \
@@ -100,16 +101,16 @@ RUN set -eux; \
       codex --version; \
     fi; \
     if [ "${INSTALL_OPENCODE}" = "true" ]; then \
+      # AIE-Registry fuer Plugins (@aie/...), auch als "builtin", damit sie
+      # mit dem Nutzer-Prefix unten weiter gilt
       npm config set --location=global "@aie:registry" "${AIE_NPM_REGISTRY}"; \
-      # auch als "builtin", damit es mit dem Nutzer-Prefix unten weiter gilt
       echo "@aie:registry=${AIE_NPM_REGISTRY}" >> "$(npm root -g)/npm/npmrc"; \
-      npm install -g --no-fund --no-audit "@aie/opencode@${AIE_OPENCODE_VERSION}"; \
-      # @aie/opencode zieht die Binaries aller 12 Plattformen (~2 GB),
-      # verlinkt aber nur eines. Den Rest entfernen.
-      oc="$(npm root -g)/@aie/opencode"; keep="$(readlink -f "$oc/bin/opencode")"; \
-      for d in "$oc"/node_modules/@aie/opencode-*; do \
-        case "$keep" in "$d"/*) ;; *) rm -rf "$d" ;; esac; \
-      done; \
+      npm install -g --no-fund --no-audit "${OPENCODE_PACKAGE}@${OPENCODE_VERSION}"; \
+      # Das Paket zieht alle Linux-Varianten (~1 GB); postinstall kopiert die
+      # passende nach bin/. Die Plattformpakete werden danach nicht gebraucht.
+      opencode --version; \
+      oc="$(npm root -g)/${OPENCODE_PACKAGE}"; \
+      rm -rf "$oc"/node_modules/@*/opencode-cli-*; \
       opencode --version; \
     fi; \
     npm cache clean --force

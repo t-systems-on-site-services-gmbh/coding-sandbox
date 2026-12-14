@@ -1,6 +1,17 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "external_directory": "allow"
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "allow" }
+  ],
+  "compaction": {
+    "buffer": 450000
+  },
+  "mcp": {
+    "servers": {
+      "telecontext": {
+        "type": "remote",
+        "url": "https://telecontext.telekom.net/mcp?toolCategories=gitlab,knowledge"
+      }
+    }
   }
 }

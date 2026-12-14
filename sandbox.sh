@@ -140,7 +140,7 @@ need_tool() { # need_tool codex|opencode
 # ---------------------------------------------------------------- Befehle
 cmd_help() {
   cat <<EOF
-${B}Coding-Sandbox${N} - Codex und/oder opencode (AIE) im Container
+${B}Coding-Sandbox${N} - Codex und/oder opencode (Telekom-Variante) im Container
 
   ./sandbox.sh                 Sandbox starten und hineinspringen (DEFAULT_ENTRY=$DEFAULT_ENTRY)
   ./sandbox.sh shell           Shell im Container
@@ -284,10 +284,15 @@ fi
 if [ $HAS_OC = 1 ]; then
   probe "AIE-Plugins" https://plugins.dev.aie.ai.t-systems.net/.well-known/opencode
   probe "LLM Hub" https://llm-server.llmhub.t-systems.net/
-  if grep -qs "plugins.dev.aie.ai.t-systems.net" ~/.local/share/opencode/auth.json; then ok "opencode: AIE-Konfiguration eingerichtet"
+  probe "Telecontext" "https://telecontext.telekom.net/mcp"
+  auth="$(timeout 60 opencode auth list 2>/dev/null)"
+  if printf '%s\n' "$auth" | grep -qi "plugins.dev.aie"; then ok "opencode: AIE-Konfiguration eingerichtet"
   else warn "opencode: AIE-Konfiguration fehlt -> ./sandbox.sh login opencode"; fi
-  n="$(opencode auth list 2>/dev/null | grep -ciE 'api|oauth' || true)"
-  [ "${n:-0}" -gt 0 ] && ok "opencode: Zugangsdaten hinterlegt" || warn "opencode: noch keine Provider-Keys -> im TUI /connect"
+  n="$(printf '%s\n' "$auth" | grep -ciE 'api|oauth' || true)"
+  [ "${n:-0}" -gt 0 ] && ok "opencode: Zugangsdaten hinterlegt ($n)" || warn "opencode: noch keine Provider-Keys -> im TUI /connect"
+  mcp="$(timeout 60 opencode mcp list 2>/dev/null)"
+  if [ -n "$mcp" ] && ! printf '%s\n' "$mcp" | grep -qiE "needs auth|failed|error"; then ok "opencode: MCP verbunden: $(printf '%s\n' "$mcp" | tr '\n' ' ')"
+  else warn "opencode: MCP nicht verbunden -> im TUI /mcps"; fi
 fi
 EOS
 }
