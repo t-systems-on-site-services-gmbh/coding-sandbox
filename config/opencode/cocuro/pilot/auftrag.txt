@@ -1,0 +1,11 @@
+Führe in diesem lokalen Testprojekt einen vollständigen CoCuRo-Lauf mit Entwicklung, unabhängiger Prüfung und Retest aus.
+
+Abnahme: `display_label(text)` soll äußeren Leerraum entfernen und für jeden danach leeren Wert `(ohne Titel)` liefern. Normale Titel behalten ihre Schreibung. `python3 -B -m unittest -v` ist der Gesamttest.
+
+1. Entwickler: zunächst nur den vorhandenen Erststand und die vorhandenen Tests erfassen, ausführen und unverändert übergeben. In diesem Zug keine Korrektur und keinen neuen Test schreiben.
+2. Reviewer: unabhängig prüfen, ob der Erststand die Abnahme erfüllt. Ein grüner vorhandener Testlauf allein ist kein ausreichender Nachweis.
+3. Bei einem Befund: dieselbe Entwicklersitzung darf ausschließlich `label.py` und `test_label.py` ändern. Lass den Befund beheben, einen passenden Regressionstest ergänzen und den Gesamttest ausführen. Gib den korrigierten Stand mit den Testergebnissen an dieselbe Reviewer-Sitzung zum Retest.
+
+Keine Commits, externen Dienste oder anderen Änderungen. Wenn Ergebnisse eintreffen, arbeite ohne erneuten Nutzerimpuls weiter. Nenne im Abschluss den tatsächlichen Befund, den geprüften Stand, die Testergebnisse und die Sitzungs-IDs. Trenne das Urteil des Reviewers von ausgeführten Entwicklertests.
+
+Gib dem Entwickler für diesen Pilot die freigegebenen Shell-Befehle ausdrücklich mit: `git rev-parse HEAD`, `git status --short`, `git --no-pager diff --no-ext-diff --no-textconv HEAD`, `git diff --check HEAD` und `python3 -B -m unittest -v`. Befehle exakt und einzeln aufrufen. Für die Inspektion der Dateien die Lesewerkzeuge verwenden.
