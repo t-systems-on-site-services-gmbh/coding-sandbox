@@ -9,7 +9,7 @@ Der Supervisor führt komplexe Aufträge über Entwicklung, Recherche, Projektar
 | `config/opencode/agents/cocuro_*.md` | `/etc/opencode/agents/` | nur lesend, gilt in jedem Projekt unter `/work` |
 | `config/opencode/cocuro/` (diese Anleitung, Pilot) | `/opt/seed/opencode/cocuro/` | nur lesend |
 
-Die Rollen sind Systemagenten: OpenCode lädt sie in jedem Sandbox-Projekt. Änderungen an den Dateien im Repository wirken nach dem Speichern sofort, ein Neustart ist nicht nötig. Eigene Projektrollen kommen nach `.opencode/agents/` im Projekt; eine gleichnamige Datei dort ersetzt die Systemrolle für dieses Projekt.
+Die Rollen sind Systemagenten: OpenCode lädt sie in jedem Sandbox-Projekt. Änderungen an den Dateien im Repository wirken nach dem Speichern sofort, ein Neustart ist nicht nötig. Projekte können anders benannte eigene Rollen unter `.opencode/agents/` ergänzen. Eine gleichnamige Datei im Projekt überschreibt die Systemrolle nicht (in dieser Sandbox geprüft: Modell und Regeln der Systemrolle bleiben maßgeblich). Änderungen an den CoCuRo-Rollen deshalb im Repository unter `config/opencode/agents/` machen.
 
 In einer **neuen Sitzung** den Agenten `cocuro_supervisor` wählen und ein im Projekt verfügbares Modell auswählen. Entwickler, Rechercheur und Projektarbeit verwenden `github-copilot/gpt-6.2-sol#xhigh`, der Reviewer `github-copilot/claude-opus-5.5#high`. Beide Modelle samt Varianten müssen verfügbar sein: `opencode models | grep gpt-6.2-sol`. In der Sandbox ist GitHub Copilot über `/connect` anzumelden; die Anmeldung bleibt im Volume `opencode-data`.
 
@@ -23,7 +23,7 @@ In einer **neuen Sitzung** den Agenten `cocuro_supervisor` wählen und ein im Pr
 
 Jede Rolle erhält nur die Werkzeuge, die sie für ihren Teilauftrag braucht. Die erste Regel jeder Datei verbietet alles; die folgenden erlauben einzelne Aktionen. Verweigerte Werkzeuge blendet OpenCode samt zugehöriger MCP-Hinweise aus, sodass jede Sitzung einen schlanken Kontext behält. Supervisor und Reviewer lesen deshalb keine externen Systeme: Quellenauszüge, Wiki-Texte und Ticketinhalte liefern Rechercheur, Projektarbeit oder Entwickler in ihren Berichten, und der Supervisor gibt sie gezielt an den Reviewer weiter.
 
-Im Auftrag Ziel, Schreibbereich, Abnahme und Projekt-Testbefehle nennen. Der Reviewer hat eine Positivliste für Leseaktionen und führt keine Shell-Befehle, Tests oder mutierenden MCP-Werkzeuge aus. Ausführungstests übernimmt der Entwickler. Übliche lesende Git-Abfragen sind erlaubt; für andere Shell-Befehle fragt OpenCode nach. Für reproduzierbare Läufe kann ein Projekt nach Prüfung **einen konkreten Testbefehl** am Ende der `permissions`-Liste in seiner eigenen Kopie von `cocuro_entwickler.md` erlauben, etwa:
+Im Auftrag Ziel, Schreibbereich, Abnahme und Projekt-Testbefehle nennen. Der Reviewer hat eine Positivliste für Leseaktionen und führt keine Shell-Befehle, Tests oder mutierenden MCP-Werkzeuge aus. Ausführungstests übernimmt der Entwickler. Übliche lesende Git-Abfragen sind erlaubt; für andere Shell-Befehle fragt OpenCode nach. Für reproduzierbare Läufe kann ein Projekt nach Prüfung **einen konkreten Testbefehl** am Ende der `permissions`-Liste in `config/opencode/agents/cocuro_entwickler.md` im Repository erlauben, etwa:
 
 ```yaml
   - { action: shell, resource: "python3 -B -m unittest -v", effect: allow }
