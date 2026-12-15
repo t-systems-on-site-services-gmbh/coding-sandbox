@@ -270,6 +270,46 @@ Tipp: ein Alias in `~/.zshrc` bzw. `~/.bashrc` spart Tipparbeit:
 Der Container läuft im Hintergrund weiter und startet nach einem Neustart von
 Docker automatisch. Mehrere Shells gleichzeitig sind kein Problem.
 
+### Sandbox für das Projekt im aktuellen Ordner: `sbx`
+
+`./sbx` startet die Sandbox für den Ordner, in dem man steht – egal, wo das
+Projekt liegt. Einmalig als Befehl `sbx` verfügbar machen:
+
+```bash
+ln -s ~/coding-sandbox/sbx ~/.local/bin/sbx
+```
+
+Dann im Projektordner aufrufen, mit denselben Befehlen wie `sandbox.sh`:
+
+```bash
+cd ~/irgendein-projekt
+sbx opencode                # opencode in diesem Projekt
+sbx run npm test            # Befehl im Projekt
+sbx auto opencode -t 2h "Auftrag"
+sbx                         # Shell (siehe DEFAULT_ENTRY)
+```
+
+Jedes Projekt bekommt einen eigenen Container `sbx-<ordner>` mit dem Projekt
+als `/work`. Mehrere Projekte lassen sich damit gleichzeitig offen haben.
+
+* **Sitzungen:** Jedes Projekt hat eigene opencode-Sitzungen und
+  Hintergrund-Läufe. `opencode --continue` setzt nur eine Sitzung desselben
+  Projekts fort.
+* **Anmeldungen:** Codex, GitHub CLI und die opencode-Konfiguration teilen
+  sich alle Sandboxes. Die opencode-Anmeldungen (API-Keys, Telecontext) werden
+  beim ersten Start eines Projekts aus der Standard-Sandbox übernommen. Einen
+  später geänderten Key überträgt man mit `sbx sync-auth` im betreffenden
+  Projekt; es gewinnt jeweils der neuere Stand.
+* **Standard-Workspace:** Liegt der Ordner im `WORKSPACE_DIR` der `.env`,
+  gilt die Standard-Sandbox `coding-sandbox` wie bisher. Aufrufe aus einem
+  Unterordner landen im passenden Verzeichnis unter `/work`.
+* **Abgrenzung:** `~` und `/` werden als Projektordner abgelehnt, weil die
+  Sandbox sonst das gesamte Home inklusive `.ssh` sehen würde. In der
+  Projekt-Sandbox ist Codex' Browser-Anmeldung ohne feste Portnummer:
+  dort `sbx login codex --device` verwenden.
+* **Aufräumen:** `sbx destroy` löscht nur die Sandbox dieses Projekts samt
+  Sitzungen; die Anmeldungen bleiben.
+
 ---
 
 ## Autonom arbeiten lassen
@@ -446,6 +486,7 @@ services:
 | opencode-Keys und Sitzungen | Volumes `opencode-data`, `opencode-state`, `opencode-config` | ja | nein |
 | gh-Anmeldung | Volume `gh-config` | ja | nein |
 | selbst installierte npm-Tools | Volume `npm-global` | ja | nein |
+| opencode-Sitzungen eines Projekts (`sbx`) | Volumes `sbx-<ordner>_opencode-*` | ja | ja (`sbx destroy` löscht sie) |
 
 ---
 
@@ -526,7 +567,9 @@ Kompletter Neuanfang (löscht Anmeldungen und Einstellungen, nicht den Code):
 ```
 coding-sandbox/
 ├── sandbox.sh               Start- und Steuerskript (macOS, Linux, WSL2)
+├── sbx                      Sandbox für den Ordner, in dem man steht (siehe oben)
 ├── compose.yaml             Dienst, Mounts, Volumes, Grenzen
+├── compose.sbx.yaml         Ergänzung für Projekt-Sandboxes (sbx), nur gemeinsame Volumes
 ├── .env.example             Vorlage für die persönliche .env
 ├── docker/
 │   ├── Dockerfile           Debian 13 + Node 24 + Codex und/oder @telekom/opencode-cli

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# sbx - Sandbox fuer das Projekt im aktuellen Ordner.
+#
+# Im Projektordner aufrufen, wie ./sandbox.sh:
+#   sbx                      Shell in der Sandbox dieses Projekts (DEFAULT_ENTRY)
+#   sbx opencode             opencode in diesem Projekt
+#   sbx run npm test         Befehl im Projekt ausfuehren
+#   sbx sync-auth            Anmeldungen zwischen Standard- und Projekt-Sandbox abgleichen
+#
+# Jedes Projekt bekommt einen eigenen Container (sbx-<ordner>), mehrere lassen
+# sich gleichzeitig oeffnen. Liegt der Ordner im Standard-Workspace (WORKSPACE_DIR
+# in .env), gilt die Standard-Sandbox. Das Skript darf verlinkt werden, etwa:
+#   ln -s ~/coding-sandbox/sbx ~/.local/bin/sbx
+set -u
+
+# Eigenen Ort auch durch einen Symlink (etwa ~/.local/bin/sbx) finden
+where="${BASH_SOURCE[0]}"
+while [ -L "$where" ]; do
+  link="$(readlink "$where")"
+  case "$link" in /*) where="$link" ;; *) where="$(dirname "$where")/$link" ;; esac
+done
+export SBX_PROJECT_DIR="${SBX_PROJECT_DIR:-$PWD}"
+exec "$(dirname "$where")/sandbox.sh" "$@"

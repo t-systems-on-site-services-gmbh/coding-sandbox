@@ -1,0 +1,18 @@
+# Ergaenzt compose.yaml fuer Projekt-Sandboxes: sandbox.sh fuegt diese Datei
+# automatisch hinzu, wenn es per ./sbx aus einem Projektordner aufgerufen wird.
+#
+# Anmeldungen und Einstellungen (Codex, gh, opencode-Konfiguration) teilen sich
+# alle Sandboxes. Diese Volumes gehoeren daher keinem compose-Projekt
+# ("external"), sonst meldet Compose ab der zweiten Sandbox einen Konflikt.
+# Fehlende Volumes legt sandbox.sh vor dem Start an.
+volumes:
+  codex-home:
+    external: true
+  opencode-config:
+    external: true
+  gh-config:
+    external: true
+  npm-global:
+    external: true
+  cache:
+    external: true

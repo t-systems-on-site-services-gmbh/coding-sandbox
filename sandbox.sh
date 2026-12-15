@@ -31,6 +31,10 @@ envval() {
 
 NAME="$(envval SANDBOX_NAME coding-sandbox)"
 DEFAULT_ENTRY="$(envval DEFAULT_ENTRY shell)"
+# Namensvorsatz der Volumes (compose.yaml): gemeinsame Volumes der
+# Standard-Sandbox; pro Projekt-Sandbox (./sbx) nur die opencode-Sitzungen.
+export SANDBOX_SHARED="$(envval SANDBOX_NAME coding-sandbox)"
+export SANDBOX_DATA_PREFIX="$SANDBOX_SHARED"
 
 OS="$(uname -s)"
 IS_WSL=0
@@ -82,14 +86,126 @@ need_engine() {
   esac
 }
 
+# ---------------------------------------------------------------- Projekt-Sandbox (./sbx)
+# Aufruf von ./sbx aus einem Projektordner: eigener Container "sbx-<ordner>"
+# mit diesem Ordner als /work. So lassen sich mehrere Projekte gleichzeitig
+# oeffnen. Anmeldungen und Einstellungen teilen sich alle Sandboxes; nur die
+# opencode-Sitzungen liegen pro Projekt in eigenen Volumes.
+PROJECT_DIR=""
+
+# Standard-Workspace (aus .env oder Umgebung) als absoluter Pfad
+workspace_dir() {
+  local ws="${WORKSPACE_DIR:-$(envval WORKSPACE_DIR ./workspace)}"
+  case "$ws" in "~"*) ws="$HOME${ws#\~}" ;; esac
+  case "$ws" in /*) ;; *) ws="$DIR/$ws" ;; esac
+  cd "$ws" 2>/dev/null && pwd -P
+}
+
+# Ordnername als Container-Name: klein, nur Buchstaben, Ziffern, Striche
+sbx_slug() {
+  local s
+  s="$(printf '%s' "${1##*/}" | tr '[:upper:]_. ' '[:lower:]---' | tr -cd 'a-z0-9-')"
+  printf '%s' "${s:-proj}"
+}
+
+# Label sbx.project: welcher Host-Ordner ist /work dieser Sandbox?
+sbx_label() {
+  $DOCKER inspect -f '{{index .Config.Labels "sbx.project"}}' "$1" 2>/dev/null
+}
+
+if [ -n "${SBX_PROJECT_DIR:-}" ]; then
+  proj="$(cd "$SBX_PROJECT_DIR" 2>/dev/null && pwd -P)" || die "Ordner '$SBX_PROJECT_DIR' nicht gefunden."
+  if [ "$proj" = "$HOME" ] || [ "$proj" = "/" ]; then
+    die "'$proj' ist als Projektordner zu weit gefasst: die Sandbox wuerde alles sehen, auch ~/.ssh. Bitte im Projektordner aufrufen."
+  fi
+  defws="$(workspace_dir)"
+  in_default=0
+  if [ -n "$defws" ]; then case "$proj/" in "$defws"/*) in_default=1 ;; esac; fi
+  if [ $in_default -eq 0 ]; then
+    PROJECT_DIR="$proj"
+    # Schon eine Projekt-Sandbox fuer einen uebergeordneten Ordner? Dann diese
+    # nutzen (Aufruf aus einem Unterordner heraus).
+    if command -v "$DOCKER" >/dev/null 2>&1; then
+      a="$(dirname "$proj")"
+      while [ "$a" != "/" ] && [ "$a" != "$HOME" ]; do
+        ap="$(cd "$a" 2>/dev/null && pwd -P)" || break
+        if [ "$(sbx_label "sbx-$(sbx_slug "$ap")")" = "$ap" ]; then PROJECT_DIR="$ap"; break; fi
+        a="$(dirname "$ap")"
+      done
+    fi
+  fi
+  # Im Standard-Workspace gilt die Standard-Sandbox, sonst die Projekt-Sandbox
+  if [ -n "$PROJECT_DIR" ]; then
+    NAME="sbx-$(sbx_slug "$PROJECT_DIR")"
+    export WORKSPACE_DIR="$PROJECT_DIR" SANDBOX_NAME="$NAME"
+    export SANDBOX_DATA_PREFIX="$NAME" SANDBOX_LOGIN_PORT=0
+    owner="$(sbx_label "$NAME")"
+    [ -z "$owner" ] || [ "$owner" = "$PROJECT_DIR" ] \
+      || die "Die Sandbox '$NAME' gehoert schon zum Ordner '$owner'. Bitte einen anderen Ordnernamen fuer '$PROJECT_DIR' waehlen."
+  fi
+fi
+
+# Anmeldedaten von opencode (auth.json, mcp-auth.json) zwischen der
+# Standard-Sandbox und dieser Projekt-Sandbox abgleichen: die neuere Datei
+# gewinnt. Codex, gh und die Einstellungen liegen in gemeinsamen Volumes,
+# die opencode-Sitzungen (Datenbank) bleiben beim Projekt.
+sbx_sync_auth() {
+  local img
+  img="$(envval SANDBOX_IMAGE coding-sandbox:local)"
+  $DOCKER volume inspect "${SANDBOX_SHARED}_opencode-data" >/dev/null 2>&1 || return 0
+  $DOCKER run --rm --user root --entrypoint sh \
+    -v "${SANDBOX_SHARED}_opencode-data":/m -v "${SANDBOX_DATA_PREFIX}_opencode-data":/d "$img" -c "
+      # cp -p: Datum der Quelle behalten, sonst gaelte jede Kopie beim naechsten
+      # Mal als die neuere Datei.
+      for f in auth.json mcp-auth.json; do
+        if [ -f /m/\$f ] && { [ ! -f /d/\$f ] || [ /m/\$f -nt /d/\$f ]; }; then cp -p /m/\$f /d/\$f
+        elif [ -f /d/\$f ] && { [ ! -f /m/\$f ] || [ /d/\$f -nt /m/\$f ]; }; then cp -p /d/\$f /m/\$f; fi
+        for x in /m/\$f /d/\$f; do
+          [ -f \$x ] && chown $HOST_UID:$HOST_GID \$x && chmod 600 \$x
+        done
+      done"
+}
+
+sbx_volume() { # sbx_volume <compose-name> <volume-name>: gemeinsames Volume anlegen
+  $DOCKER volume inspect "$2" >/dev/null 2>&1 && return 0
+  # Mit den Labels der Standard-Sandbox, damit Compose es als "ihr" Volume behandelt
+  $DOCKER volume create --label com.docker.compose.project="$SANDBOX_SHARED" \
+    --label com.docker.compose.volume="$1" "$2" >/dev/null
+}
+
+sbx_prepare() { # Volumes der Projekt-Sandbox anlegen, Anmeldungen uebernehmen
+  local img v
+  for v in codex-home opencode-config gh-config npm-global cache; do
+    sbx_volume "$v" "${SANDBOX_SHARED}_$v"
+  done
+  img="$(envval SANDBOX_IMAGE coding-sandbox:local)"
+  if ! $DOCKER image inspect "$img" >/dev/null 2>&1; then
+    # Noch kein Image: die Projekt-Volumes legt dann Compose an, richtig
+    # eingerichtet; Anmeldungen gibt es in diesem Fall noch nicht.
+    return 0
+  fi
+  for v in opencode-data opencode-state; do
+    $DOCKER volume inspect "${SANDBOX_DATA_PREFIX}_$v" >/dev/null 2>&1 \
+      || $DOCKER volume create --label com.docker.compose.project="$NAME" \
+           --label com.docker.compose.volume="$v" "${SANDBOX_DATA_PREFIX}_$v" >/dev/null
+  done
+  # Frisch angelegte Volumes gehoeren root; der Container-Nutzer muss sie besitzen
+  $DOCKER run --rm --user root --entrypoint sh \
+    -v "${SANDBOX_DATA_PREFIX}_opencode-data":/d -v "${SANDBOX_DATA_PREFIX}_opencode-state":/s "$img" \
+    -c "chown -R $HOST_UID:$HOST_GID /d /s" || return 1
+  sbx_sync_auth
+}
+
 # compose.local.yaml (optional, nicht im Git) ergaenzt compose.yaml um
 # persoenliche Mounts, Ports usw.
 compose() {
-  if [ -f "$DIR/compose.local.yaml" ]; then
-    $COMPOSE --project-directory "$DIR" -f "$DIR/compose.yaml" -f "$DIR/compose.local.yaml" --env-file "$DIR/.env" "$@"
-  else
-    $COMPOSE --project-directory "$DIR" -f "$DIR/compose.yaml" --env-file "$DIR/.env" "$@"
-  fi
+  local files=("$DIR/compose.yaml")
+  # Projekt-Sandbox: gemeinsame Volumes als "external" (siehe compose.sbx.yaml)
+  [ -z "$PROJECT_DIR" ] || files+=("$DIR/compose.sbx.yaml")
+  if [ -f "$DIR/compose.local.yaml" ]; then files+=("$DIR/compose.local.yaml"); fi
+  local f; local args=()
+  for f in "${files[@]}"; do args+=(-f "$f"); done
+  $COMPOSE --project-directory "$DIR" "${args[@]}" --env-file "$DIR/.env" "$@"
 }
 
 running() { [ "$($DOCKER inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = "true" ]; }
@@ -97,6 +213,9 @@ running() { [ "$($DOCKER inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" =
 ensure_up() {
   need_engine
   if ! running; then
+    if [ -n "$PROJECT_DIR" ] && ! $DOCKER inspect "$NAME" >/dev/null 2>&1; then
+      sbx_prepare || warn "Anmeldungen konnten nicht uebernommen werden. Spaeter: sbx sync-auth"
+    fi
     info "Starte Sandbox '$NAME' (beim ersten Mal wird das Image gebaut, das dauert einige Minuten) ..."
     compose up -d || die "Start fehlgeschlagen."
   fi
@@ -112,10 +231,8 @@ ensure_up() {
 # Aktuelles Verzeichnis auf /work abbilden, wenn es im Workspace liegt
 container_wd() {
   local ws here rel
-  ws="$(envval WORKSPACE_DIR ./workspace)"
-  case "$ws" in "~"*) ws="$HOME${ws#\~}" ;; esac
-  case "$ws" in /*) ;; *) ws="$DIR/$ws" ;; esac
-  ws="$(cd "$ws" 2>/dev/null && pwd -P)" || { echo /work; return; }
+  ws="$(workspace_dir)"
+  [ -n "$ws" ] || { echo /work; return; }
   here="$(cd "$CALLER_PWD" && pwd -P)"
   case "$here/" in
     "$ws"/*) rel="${here#"$ws"}"; echo "/work$rel" ;;
@@ -141,6 +258,11 @@ need_tool() { # need_tool codex|opencode
 cmd_help() {
   cat <<EOF
 ${B}Coding-Sandbox${N} - Codex und/oder opencode (Telekom-Variante) im Container
+
+  ./sbx [befehl]               Sandbox FUER DIESEN ORDNER (im Projektordner aufrufen; auch: sbx)
+                               eigener Container pro Projekt, mehrere gleichzeitig offen;
+                               Sandbox-Sitzungen (opencode) pro Projekt, Anmeldungen gemeinsam
+  ./sbx sync-auth              Anmeldungen zwischen Standard- und Projekt-Sandbox abgleichen
 
   ./sandbox.sh                 Sandbox starten und hineinspringen (DEFAULT_ENTRY=$DEFAULT_ENTRY)
   ./sandbox.sh shell           Shell im Container
@@ -459,9 +581,25 @@ cmd_kill_job() {
 
 cmd_destroy() {
   need_engine
+  local a
+  if [ -n "$PROJECT_DIR" ]; then
+    printf 'Projekt-Sandbox "%s" samt Sitzungen loeschen? Die Anmeldungen in der Standard-Sandbox bleiben. [j/N] ' "$NAME"
+    read -r a
+    case "$a" in j|J|y|Y)
+      compose down --remove-orphans \
+        && $DOCKER volume rm "${SANDBOX_DATA_PREFIX}_opencode-data" "${SANDBOX_DATA_PREFIX}_opencode-state" ;;
+      *) echo "Abgebrochen." ;; esac
+    return
+  fi
   printf 'Container und alle Volumes (Anmeldungen, Einstellungen) von "%s" loeschen? [j/N] ' "$NAME"
-  local a; read -r a
+  read -r a
   case "$a" in j|J|y|Y) compose down -v --remove-orphans ;; *) echo "Abgebrochen." ;; esac
+}
+
+cmd_sync_auth() {
+  [ -n "$PROJECT_DIR" ] || die "sync-auth gehoert zu einer Projekt-Sandbox: im Projektordner 'sbx sync-auth' aufrufen."
+  need_engine
+  sbx_prepare && ok "Anmeldungen zwischen Standard- und Projekt-Sandbox abgeglichen."
 }
 
 # ---------------------------------------------------------------- Verteiler
@@ -492,6 +630,7 @@ case "$sub" in
   log)             cmd_log "$@" ;;
   kill-job)        cmd_kill_job "$@" ;;
   destroy)         cmd_destroy ;;
+  sync-auth)       cmd_sync_auth ;;
   help|-h|--help)  cmd_help ;;
   *)               die "Unbekannter Befehl '$sub'. ./sandbox.sh help" ;;
 esac

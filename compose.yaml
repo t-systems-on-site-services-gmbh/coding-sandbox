@@ -30,6 +30,9 @@ services:
     image: ${SANDBOX_IMAGE:-coding-sandbox:local}
     container_name: ${SANDBOX_NAME:-coding-sandbox}
     hostname: ${SANDBOX_NAME:-coding-sandbox}
+    # Welcher Host-Ordner ist /work (fuer ./sbx: Sandbox einem Projekt zuordnen)
+    labels:
+      sbx.project: ${WORKSPACE_DIR:-}
     init: true
     # Lokaler Proxy auf dem Host (z. B. px, cntlm) ist im Container unter
     # host.docker.internal erreichbar - auch mit Docker Engine unter WSL2
@@ -84,8 +87,10 @@ services:
 
     ports:
       # Nur fuer "./sandbox.sh login codex": OAuth-Rueckleitung des Browsers
-      # (Codex leitet fest auf localhost:1455 zurueck, daher nicht aendern)
-      - "127.0.0.1:1455:1455"
+      # (Codex leitet fest auf localhost:1455 zurueck, daher beim Standard nicht
+      # aendern). Projekt-Sandboxes (./sbx) legen den Port auf 0: ein freier
+      # Port statt Konflikt; dort Anmeldung mit "sbx login codex --device".
+      - "127.0.0.1:${SANDBOX_LOGIN_PORT:-1455}:1455"
       # Eigene Dev-Server bei Bedarf freigeben (nur lokal erreichbar):
       # - "127.0.0.1:3000:3000"
       # - "127.0.0.1:5173:5173"
@@ -94,11 +99,21 @@ services:
     mem_limit: ${SANDBOX_MEMORY:-8g}
     pids_limit: 4096
 
+# Feste Namen: alle Projekt-Sandboxes (./sbx) teilen sich Anmeldungen und
+# Einstellungen mit der Standard-Sandbox. Nur die opencode-Sitzungen sind pro
+# Projekt eigene Volumes (sandbox.sh setzt SANDBOX_DATA_PREFIX dafuer).
 volumes:
   codex-home:
+    name: ${SANDBOX_SHARED:-coding-sandbox}_codex-home
   opencode-config:
+    name: ${SANDBOX_SHARED:-coding-sandbox}_opencode-config
   opencode-data:
+    name: ${SANDBOX_DATA_PREFIX:-coding-sandbox}_opencode-data
   opencode-state:
+    name: ${SANDBOX_DATA_PREFIX:-coding-sandbox}_opencode-state
   gh-config:
+    name: ${SANDBOX_SHARED:-coding-sandbox}_gh-config
   npm-global:
+    name: ${SANDBOX_SHARED:-coding-sandbox}_npm-global
   cache:
+    name: ${SANDBOX_SHARED:-coding-sandbox}_cache
